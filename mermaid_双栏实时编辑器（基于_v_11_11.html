@@ -1,0 +1,294 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Mermaid 双栏实时编辑器</title>
+  <style>
+    :root {
+      --bg: #0b0c0f;
+      --panel: #12141a;
+      --muted: #a0a4ae;
+      --fg: #e9edf1;
+      --accent: #5b8cff;
+      --danger: #ff6666;
+      --border: #232633;
+    }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--fg);
+      font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica Neue, Arial, "Noto Sans", "Liberation Sans", "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
+    }
+    header {
+      display: flex; align-items: center; gap: 12px; justify-content: space-between;
+      padding: 12px 16px; border-bottom: 1px solid var(--border); background: var(--panel);
+      position: sticky; top: 0; z-index: 10;
+    }
+    header .left { display: flex; gap: 10px; align-items: center; }
+    header h1 { font-size: 16px; font-weight: 600; margin: 0; letter-spacing: .2px; }
+    header .controls { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    select, button {
+      background: #1a1d26; color: var(--fg); border: 1px solid var(--border);
+      padding: 8px 10px; border-radius: 10px; font-size: 13px; cursor: pointer;
+    }
+    button.primary { border-color: #3a4bff44; }
+    button:disabled { opacity: .6; cursor: not-allowed; }
+    main {
+      height: calc(100% - 58px); /* header height guess */
+      display: grid; grid-template-columns: 1fr 1fr; gap: 0; min-height: 500px;
+    }
+    .pane { height: 100%; }
+    .editor {
+      display: grid; grid-template-rows: auto 1fr auto; background: var(--panel);
+      border-right: 1px solid var(--border);
+    }
+    .editor-toolbar { display: flex; gap: 8px; padding: 10px; border-bottom: 1px solid var(--border); }
+    .editor textarea {
+      width: 100%; height: 100%;
+      padding: 14px 16px; border: none; outline: none; resize: none;
+      font: 13px/1.45 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+      color: var(--fg); background: transparent;
+    }
+    .status {
+      font-size: 12px; color: var(--muted); padding: 8px 12px; border-top: 1px solid var(--border);
+      display: flex; justify-content: space-between; align-items: center;
+    }
+    .preview {
+      display: grid; grid-template-rows: auto 1fr auto; background: #0e1117;
+    }
+    .preview-toolbar { display: flex; gap: 8px; padding: 10px; border-bottom: 1px solid var(--border); align-items: center; }
+    .canvas-wrap {
+      position: relative; overflow: auto;
+    }
+    #preview { min-height: 100%; padding: 16px; }
+    #errorBox {
+      white-space: pre-wrap; color: var(--danger); font-size: 12px; padding: 8px 12px; border-top: 1px dashed var(--border);
+    }
+    .kbd { font-family: ui-monospace, monospace; background: #1c2030; padding: 1px 6px; border-radius: 6px; border: 1px solid #2a2f44; }
+    @media (max-width: 900px) {
+      main { grid-template-columns: 1fr; }
+      .editor { border-right: none; border-bottom: 1px solid var(--border); }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="left">
+      <h1>Mermaid 双栏实时编辑器</h1>
+      <span style="opacity:.65;font-size:12px">v11.11.0（CDN ESM）</span>
+    </div>
+    <div class="controls">
+      <label style="font-size:12px;opacity:.8">主题</label>
+      <select id="themeSelect" title="选择 Mermaid 主题">
+        <option value="default">default</option>
+        <option value="neutral">neutral</option>
+        <option value="dark">dark</option>
+        <option value="forest">forest</option>
+        <option value="base">base（可自定义）</option>
+      </select>
+      <button id="btnRender" class="primary" title="立即渲染 (Ctrl/⌘+Enter)">渲染</button>
+      <button id="btnReset" title="填充示例">示例</button>
+      <button id="btnFix" title="一键修复错误">修复</button>
+      <button id="btnCopy" title="复制当前 SVG 源码">复制SVG</button>
+      <button id="btnSaveSvg" title="导出为 .svg">导出SVG</button>
+      <button id="btnSavePng" title="导出为 .png">导出PNG</button>
+    </div>
+  </header>
+  <main>
+    <section class="pane editor">
+      <div class="editor-toolbar" style="justify-content:space-between">
+        <div style="opacity:.8;font-size:12px">在左侧输入 Mermaid 定义，右侧实时渲染</div>
+        <div style="opacity:.65;font-size:12px">自动渲染（300ms 防抖）</div>
+      </div>
+      <textarea id="editor" spellcheck="false" aria-label="Mermaid 源码输入"></textarea>
+      <div class="status">
+        <div>按 <span class="kbd">Ctrl/⌘ + Enter</span> 强制渲染</div>
+        <div id="statusText">就绪</div>
+      </div>
+    </section>
+
+    <section class="pane preview">
+      <div class="preview-toolbar">
+        <div style="opacity:.8;font-size:12px">渲染结果</div>
+      </div>
+      <div class="canvas-wrap">
+        <div id="preview" aria-live="polite" aria-busy="false"></div>
+      </div>
+      <pre id="errorBox" aria-live="polite"></pre>
+    </section>
+  </main>
+
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11.11.0/dist/mermaid.esm.min.mjs';
+
+    const editor = document.getElementById('editor');
+    const preview = document.getElementById('preview');
+    const errorBox = document.getElementById('errorBox');
+    const statusText = document.getElementById('statusText');
+    const themeSelect = document.getElementById('themeSelect');
+    const btnRender = document.getElementById('btnRender');
+    const btnReset = document.getElementById('btnReset');
+    const btnFix = document.getElementById('btnFix');
+    const btnCopy = document.getElementById('btnCopy');
+    const btnSaveSvg = document.getElementById('btnSaveSvg');
+    const btnSavePng = document.getElementById('btnSavePng');
+
+    const prefersDark = matchMedia('(prefers-color-scheme: dark)').matches;
+    themeSelect.value = prefersDark ? 'dark' : 'default';
+
+    function initMermaid(theme = themeSelect.value) {
+      mermaid.initialize({
+        startOnLoad: false,
+        theme,
+        securityLevel: 'strict',
+        flowchart: { useMaxWidth: true },
+      });
+    }
+
+    initMermaid();
+
+    const SAMPLE = `%%{init: { 'theme': 'default' }}%%
+flowchart LR
+  A([开始]) --> B{条件?}
+  B -- 是 --> C[执行一]
+  B -- 否 --> D[执行二]
+  C --> E([结束])
+  D --> E
+`;
+
+    function fillSample() {
+      editor.value = SAMPLE.trimStart();
+      scheduleRender();
+    }
+
+    btnReset.addEventListener('click', fillSample);
+
+    const uid = () => 'm' + Math.random().toString(36).slice(2);
+    let lastSVG = '';
+    let debounceId = null;
+
+    async function renderNow() {
+      const text = editor.value.trim();
+      preview.setAttribute('aria-busy', 'true');
+      statusText.textContent = '渲染中…';
+      errorBox.textContent = '';
+      try {
+        const ok = await mermaid.parse(text, { suppressErrors: false });
+        if (!ok) throw new Error('Mermaid 语法校验未通过');
+
+        const { svg, bindFunctions } = await mermaid.render(uid(), text);
+        lastSVG = svg;
+        preview.innerHTML = svg;
+        if (bindFunctions) bindFunctions(preview);
+        statusText.textContent = '渲染完成';
+      } catch (e) {
+        const msg = (e && (e.str || e.message)) ? (e.str || e.message) : String(e);
+        errorBox.textContent = '解析/渲染出错：\n' + msg;
+        statusText.textContent = '发生错误';
+      } finally {
+        preview.setAttribute('aria-busy', 'false');
+      }
+    }
+
+    function scheduleRender() {
+      clearTimeout(debounceId);
+      debounceId = setTimeout(renderNow, 300);
+    }
+
+    editor.addEventListener('input', scheduleRender);
+    btnRender.addEventListener('click', renderNow);
+    document.addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'enter') {
+        e.preventDefault();
+        renderNow();
+      }
+    });
+
+    themeSelect.addEventListener('change', () => {
+      initMermaid(themeSelect.value);
+      renderNow();
+    });
+
+    // 一键修复逻辑
+    async function tryFix() {
+      let text = editor.value.trim();
+      if (!text) {
+        fillSample();
+        statusText.textContent = '已填充示例作为修复';
+        return;
+      }
+      try {
+        await mermaid.parse(text);
+        statusText.textContent = '语法正确，无需修复';
+      } catch (err) {
+        // 简单修复策略：包裹 flowchart LR
+        if (!/^flowchart/.test(text)) {
+          text = 'flowchart LR\n' + text;
+        }
+        editor.value = text;
+        statusText.textContent = '已尝试自动修复，请检查';
+        scheduleRender();
+      }
+    }
+
+    btnFix.addEventListener('click', tryFix);
+
+    btnCopy.addEventListener('click', async () => {
+      if (!lastSVG) await renderNow();
+      try {
+        await navigator.clipboard.writeText(lastSVG);
+        statusText.textContent = 'SVG 已复制到剪贴板';
+      } catch (e) {
+        statusText.textContent = '复制失败：' + (e.message || e);
+      }
+    });
+
+    btnSaveSvg.addEventListener('click', async () => {
+      if (!lastSVG) await renderNow();
+      const blob = new Blob([lastSVG], { type: 'image/svg+xml;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = 'diagram.svg';
+      document.body.appendChild(a); a.click(); a.remove();
+      URL.revokeObjectURL(url);
+      statusText.textContent = '已下载 diagram.svg';
+    });
+
+    btnSavePng.addEventListener('click', async () => {
+      if (!lastSVG) await renderNow();
+      const svgStr = lastSVG;
+      const svgBlob = new Blob([svgStr], { type: 'image/svg+xml;charset=utf-8' });
+      const url = URL.createObjectURL(svgBlob);
+      const img = new Image();
+      img.onload = () => {
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1200, img.naturalWidth || 1200);
+        canvas.height = Math.round(canvas.width * (img.naturalHeight / (img.naturalWidth || 1200)) || 800);
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        const h = canvas.height; const w = canvas.width;
+        ctx.drawImage(img, 0, 0, w, h);
+        canvas.toBlob((blob) => {
+          const a = document.createElement('a');
+          a.href = URL.createObjectURL(blob);
+          a.download = 'diagram.png';
+          document.body.appendChild(a); a.click(); a.remove();
+          statusText.textContent = '已下载 diagram.png';
+        }, 'image/png');
+        URL.revokeObjectURL(url);
+      };
+      img.onerror = () => {
+        statusText.textContent = 'PNG 导出失败（浏览器安全策略或字体跨域问题）';
+        URL.revokeObjectURL(url);
+      };
+      img.src = url;
+    });
+
+    fillSample();
+  </script>
+</body>
+</html>
